@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm";
-import { URL_SUPABASE, CLE_PUBLIQUE } from "./config.js";
+import { URL_SUPABASE, CLE_PUBLIQUE, LAST } from "./config.js";
 import { start } from "./arbre.js";
 
 const sb = createClient(URL_SUPABASE, CLE_PUBLIQUE), $ = id => document.getElementById(id);
@@ -16,9 +16,12 @@ async function enter() {
   open = true;
   $("msg").textContent = "Ouverture de l'arbre…";
   try {
-    const [tree, pages] = await Promise.all([json("data.json"), json("pages.json")]);
+    let dir = LAST + "/", got;
+    try { got = await Promise.all([json(dir + "data.json"), json(dir + "pages.json")]); }
+    catch { dir = ""; got = await Promise.all([json("data.json"), json("pages.json")]); }
+    const [tree, pages] = got, where = tree.W || {};
     const files = [...new Set(tree.D.flatMap(d => [...d.im, d.th]))];
-    const { data, error } = await BUCKET.createSignedUrls(files.map(f => `docs/${f}.jpg`), 12 * 3600);
+    const { data, error } = await BUCKET.createSignedUrls(files.map(f => `${where[f] ? where[f] + "/" : ""}docs/${f}.jpg`), 12 * 3600);
     if (error) throw error;
     const IMG = Object.fromEntries(files.map((f, i) => [f, data[i].signedUrl]));
     $("app").innerHTML = pages.body + '<button id="out">Se déconnecter</button>';
