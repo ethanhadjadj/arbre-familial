@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm";
-import { URL_SUPABASE, CLE_PUBLIQUE, LAST } from "./config.js";
+import { URL_SUPABASE, CLE_PUBLIQUE, VERSIONS } from "./config.js";
 import { start } from "./arbre.js";
 
 const sb = createClient(URL_SUPABASE, CLE_PUBLIQUE), $ = id => document.getElementById(id);
@@ -16,12 +16,14 @@ async function enter() {
   open = true;
   $("msg").textContent = "Ouverture de l'arbre…";
   try {
-    let dir = LAST + "/", got;
-    try { got = await Promise.all([json(dir + "data.json"), json(dir + "pages.json")]); }
-    catch { dir = ""; got = await Promise.all([json("data.json"), json("pages.json")]); }
+    let dir = "", got;
+    for (const [base, end] of VERSIONS) {
+      try { got = await Promise.all([json(`${base}data${end}.json`), json(`${base}pages${end}.json`)]); dir = base; break; } catch { }
+    }
+    if (!got) throw 0;
     const [tree, pages] = got, where = tree.W || {};
     const files = [...new Set(tree.D.flatMap(d => [...d.im, d.th]))];
-    const { data, error } = await BUCKET.createSignedUrls(files.map(f => `${where[f] ? where[f] + "/" : ""}docs/${f}.jpg`), 12 * 3600);
+    const { data, error } = await BUCKET.createSignedUrls(files.map(f => folder(where[f], dir) + f + ".jpg"), 12 * 3600);
     if (error) throw error;
     const IMG = Object.fromEntries(files.map((f, i) => [f, data[i].signedUrl]));
     $("app").innerHTML = pages.body + '<button id="out">Se déconnecter</button>';
@@ -59,3 +61,6 @@ function adapt(P) {
     [["P", "attestés par un document"], ["C", "recoupés, acte non vu"], ["S", "sûrs selon la famille"], ["V", "à vérifier"]].map(([k, l]) => `<span><i style="background:var(--${k})"></i><b>${n[k]}</b> ${l}</span>`).join("") + "</div>";
   v.querySelector("h1").textContent = t;
 }
+
+/* Dossier d'une image : d'origine, de la première mise à jour (renommé par Supabase), ou de la dernière. */
+const folder = (w, dir) => !w ? "docs/" : w === "maj-1" ? " (1).docs/" : dir + w + "/";
