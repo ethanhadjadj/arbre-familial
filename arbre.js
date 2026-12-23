@@ -12,6 +12,16 @@ const isAncestor = id => id[0] !== "k";
 const docsOf = id => D.filter(d => d.p.includes(id));
 const img = f => IMG[f] || "";
 
+/* Lien de parenté avec la personne de départ */
+function relation(id) {
+  const p = P[id], f = p.x === "F", up = n => n.toString(2).length - 1;
+  if (id === "1") return "Point de départ de l'arbre";
+  const n = isAncestor(id) ? +id : +p.fa / 2, d = up(n), side = d ? (n.toString(2)[1] === "0" ? ", côté paternel" : ", côté maternel") : "";
+  const far = (k, a, b) => k <= 0 ? "" : "arrière-".repeat(k) + (f ? b : a);
+  if (isAncestor(id)) return (d === 1 ? (f ? "Ta mère" : "Ton père") : d === 2 ? (f ? "Ta grand-mère" : "Ton grand-père") + side : `Ton ${far(d - 2, "grand-père", "grand-mère")}`.replace(/^Ton (?=arr)/, d > 4 ? "Ton aïeul" + (f ? "e" : "") + ", " : "Ton ") + side);
+  return d === 0 ? (f ? "Ta sœur" : "Ton frère") : d === 1 ? (f ? "Ta tante" : "Ton oncle") + side : (d === 2 ? (f ? "Ta grand-tante" : "Ton grand-oncle") : `Ton ${"arrière-".repeat(d - 2)}${f ? "grand-tante" : "grand-oncle"}`) + side;
+}
+
 /* Éventail */
 function drawFan() {
   const R = [0, 62, 130, 200, 275, 350, 400, 440, 475, 505], cx = 500, cy = 525;
@@ -85,10 +95,11 @@ function zoomTree(f, px, py) {
   $("tree").setAttribute("viewBox", box.join(" "));
 }
 let mode = "fan", last = "1";
-try { mode = localStorage.getItem("vue-arbre") || "fan"; } catch { /* stockage indisponible */ }
+if (innerWidth < 820) mode = "tree";
+try { mode = localStorage.getItem("vue-arbre-2") || mode; } catch { /* stockage indisponible */ }
 function setMode(m, keep) {
   mode = m === "tree" ? "tree" : "fan";
-  try { localStorage.setItem("vue-arbre", mode); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem("vue-arbre-2", mode); } catch { /* stockage indisponible */ }
   const t = mode === "tree";
   $("fan").toggleAttribute("hidden", t); $("tree").toggleAttribute("hidden", !t);
   document.querySelector(".tools").hidden = !t; document.querySelector(".stage").classList.toggle("t", t);
@@ -137,7 +148,7 @@ function person(id) {
   const ev = p.ev || [], row = (t, v) => v ? `<dt>${t}</dt><dd>${v}</dd>` : "", many = a => a && a.length ? a.map(esc).join("<br>") : "";
   const src = e => e[5] ? `<a href="#d-${e[5]}">Voir l'acte</a>` : e[6] ? `<span>${esc(e[6])}</span>` : "";
   const step = e => `<li class="ev-${e[1]}"><div class="w"><b>${esc(e[0] || "Date inconnue")}</b>${e[7] ? `<small>${esc(e[7])}</small>` : ""}</div><div><b>${e[1] === "j" || e[1] === "r" ? `<i>${esc(e[2])}</i> ${esc(e[3] || e[4])}` : esc(e[2])}${e[8] ? `${e[1] === "m" ? " " : ", "}<a href="${link(e[8])}">${name(e[8])}</a>` : ""}</b>${e[3] && e[1] !== "j" && e[1] !== "r" ? `<p>${esc(e[3])}</p>` : ""}<p class="o">${[e[1] === "r" && !e[3] ? "" : esc(e[4]), src(e)].filter(Boolean).join(" · ")}</p></div></li>`;
-  return `<div class="pf"><div><span class="tag t-${p.s}">${STATUS[p.s]}</span><h1>${name(id)}</h1>
+  return `<div class="pf"><div><span class="tag t-${p.s}">${STATUS[p.s]}</span><h1>${name(id)}</h1><p class="rel">${relation(id)}</p>
 <dl>${row("Naissance", at(p.b, p.bl))}${p.v ? "" : row("Décès", at(p.d, p.dl) + (p.ag ? ` (${esc(p.ag)})` : ""))}${p.m ? row("Mariage", `${at(p.m[0], p.m[1])}, avec <a href="${link(p.sp)}">${name(p.sp)}</a>`) : ""}${p.w ? row("Conjoint", esc(p.w)) : ""}${row(p.jb && p.jb.length > 1 ? "Métiers" : "Métier", many(p.jb))}${row(p.rs && p.rs.length > 1 ? "Domiciles" : "Domicile", many(p.rs))}${p.ch.length ? row("Enfants", String(p.ch.length) + " connu" + (p.ch.length > 1 ? "s" : "")) : ""}</dl>
 ${ev.length ? `<h2>Sa vie, date par date</h2><ol class="vie">${ev.map(step).join("")}</ol>` : ""}
 ${p.t ? `<h2>Ce qu'on sait, et d'où ça vient</h2><p class="lead">${esc(p.t)}</p>` : ""}
@@ -187,11 +198,19 @@ function route() {
   scrollTo(0, trail[at].y);
 }
 function zoom(pan) { const on = pan.classList.toggle("big"); pan.previousElementSibling.querySelector("button").textContent = on ? "Réduire" : "Agrandir"; }
+let index = null;
+function buildIndex() {
+  const who = Object.keys(P).map(id => { const p = P[id]; return { id, a: plain(p.f + " " + p.n), t: plain([p.f, p.n, p.b, p.bl, p.d, p.dl, p.t, ...(p.jb || []), ...(p.rs || []), ...(p.ev || []).filter(e => "bdmejr".includes(e[1])).map(e => e[0] + " " + e[2] + " " + e[3] + " " + e[4])].join(" ")) }; });
+  return { who, acts: D.map(d => ({ d, t: plain([d.t, d.d, d.l, d.c, d.x].join(" ")) })) };
+}
 function search() {
   const words = plain($("q").value.trim()).split(/\s+/).filter(Boolean);
   if (!words.length) { $("hits").hidden = true; return; }
-  const hit = Object.keys(P).filter(id => { const t = plain([P[id].f, P[id].n, P[id].bl, P[id].dl].join(" ")); return words.every(w => t.includes(w)); }).slice(0, 12);
-  $("hits").innerHTML = hit.length ? hit.map(id => `<a href="${link(id)}">${name(id)} <small>${esc(P[id].y)}</small></a>`).join("") : "<p>Aucune personne trouvée.</p>";
+  index = index || buildIndex();
+  const all = t => words.every(w => t.includes(w));
+  const near = index.who.filter(x => all(x.a)), far = index.who.filter(x => !near.includes(x) && all(x.t)), acts = index.acts.filter(x => all(x.t)).slice(0, 8);
+  const line = x => `<a href="${link(x.id)}">${name(x.id)} <small>${esc(P[x.id].y)}</small></a>`;
+  $("hits").innerHTML = (near.slice(0, 12).map(line).join("") + (far.length ? "<h3>Dans leur fiche</h3>" + far.slice(0, 12).map(line).join("") : "") + (acts.length ? "<h3>Documents</h3>" + acts.map(({ d }) => `<a href="#d-${d.id}">${esc(d.t)} <small>${esc(d.d)}</small></a>`).join("") : "")) || "<p>Aucun résultat.</p>";
   $("hits").hidden = false;
 }
 document.addEventListener("click", async e => {
@@ -213,6 +232,12 @@ $("fan").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.da
 $("tree").addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset.go) location.hash = link(e.target.dataset.go); if (e.target.dataset.open) toggleBranch(e.target.dataset.open); });
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("v-fiche").hidden && e.target !== $("q")) goBack(); });
 $("q").addEventListener("input", search);
+$("q").addEventListener("keydown", e => {
+  const L = [...$("hits").querySelectorAll("a")], step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (e.key === "Escape") { $("hits").hidden = true; return; }
+  if (step && L.length) { e.preventDefault(); L[step > 0 ? 0 : L.length - 1].focus(); }
+});
+$("hits").addEventListener("keydown", e => { const L = [...$("hits").querySelectorAll("a")], i = L.indexOf(document.activeElement), k = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (k) { e.preventDefault(); (L[i + k] || $("q")).focus(); } if (e.key === "Escape") { $("hits").hidden = true; $("q").focus(); } });
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") { const a = $("hits").querySelector("a"); if (a) { location.hash = a.getAttribute("href"); $("q").value = ""; } } });
 $("ask").innerHTML = LETTERS.map((x, i) => `<details${i ? "" : " open"}><summary><b>${esc(x[0])}</b> : ${esc(x[1])}</summary><pre id="l${i}">${esc(x[2])}</pre><button data-c="${i}">Copier la demande</button></details>`).join("");
 $("docs").innerHTML = D.map(docCard).join("");

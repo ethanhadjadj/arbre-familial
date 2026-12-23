@@ -1,0 +1,9 @@
+name: Signe de vie
+on:
+  schedule: [{ cron: "17 5 * * *" }]
+  workflow_dispatch:
+jobs:
+  appel:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS -X POST "https://cpxhjmjujygtnxuejdwz.supabase.co/rest/v1/rpc/signe_de_vie" -H "apikey: sb_publishable_J9cljqCPNsYyyyXbfbHnBA_NBq31har" -H "Content-Type: application/json" -d "{}"

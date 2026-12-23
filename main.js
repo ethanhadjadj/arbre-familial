@@ -17,15 +17,25 @@ async function enter() {
   $("msg").textContent = "Ouverture de l'arbre…";
   try {
     let dir = "", got;
-    for (const [base, end] of VERSIONS) {
-      try { got = await Promise.all([json(`${base}data${end}.json`), json(`${base}pages${end}.json`)]); dir = base; break; } catch { }
+    // Les données viennent de la base ; les anciens fichiers du stockage servent de secours.
+    const { data: base } = await sb.rpc("lire_arbre");
+    if (base && base.donnees) got = [base.donnees, base.pages];
+    if (!got) for (const [b, end] of VERSIONS) {
+      try { got = await Promise.all([json(`${b}data${end}.json`), json(`${b}pages${end}.json`)]); dir = b; break; } catch { }
     }
     if (!got) throw 0;
-    const [tree, pages] = got, where = tree.W || {};
+    const [tree, pages] = got, where = tree.W || {}, IMG = {};
     const files = [...new Set(tree.D.flatMap(d => [...d.im, d.th]))];
-    const { data, error } = await BUCKET.createSignedUrls(files.map(f => folder(where[f], dir) + f + ".jpg"), 12 * 3600);
-    if (error) throw error;
-    const IMG = Object.fromEntries(files.map((f, i) => [f, data[i].signedUrl]));
+    // Les adresses des images durent 12 heures : on les renouvelle avant.
+    let signed = 0;
+    const sign = async () => {
+      const { data, error } = await BUCKET.createSignedUrls(files.map(f => folder(where[f], dir) + f + ".jpg"), 12 * 3600);
+      if (error) throw error;
+      files.forEach((f, i) => { IMG[f] = data[i].signedUrl; }); signed = Date.now();
+    };
+    await sign();
+    const renew = async () => { if (Date.now() - signed > 10 * 3600e3) try { await sign(); dispatchEvent(new HashChangeEvent("hashchange")); } catch { } };
+    setInterval(renew, 6e5); document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
     $("app").innerHTML = pages.body + '<button id="out">Se déconnecter</button>';
     $("login").hidden = true;
     $("out").onclick = async () => { await sb.auth.signOut(); location.replace(location.pathname); };
@@ -47,8 +57,18 @@ $("login").querySelector("form").addEventListener("submit", async e => {
     return;
   }
   const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
-  $("msg").textContent = error ? "Impossible d'envoyer le lien. Vérifie que cette adresse a été invitée." : "Lien envoyé. Ouvre-le sur cet appareil.";
+  if (error) { $("msg").textContent = "Impossible d'envoyer l'e-mail. Vérifie que cette adresse a été invitée, ou réessaie dans une minute."; return; }
+  $("msg").textContent = "E-mail envoyé. Tape le code reçu, ou ouvre le lien sur cet appareil.";
+  $("codebox").hidden = false; $("code").focus();
 });
+$("okcode").addEventListener("click", async () => {
+  const token = $("code").value.replace(/\D/g, "");
+  if (token.length < 6) { $("msg").textContent = "Le code contient au moins 6 chiffres."; return; }
+  $("msg").textContent = "Vérification…";
+  const { error } = await sb.auth.verifyOtp({ email: $("mail").value.trim(), token, type: "email" });
+  if (error) $("msg").textContent = "Code incorrect ou expiré. Demande un nouvel e-mail.";
+});
+$("code").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("okcode").click(); } });
 sb.auth.onAuthStateChange((_e, session) => { if (session) setTimeout(enter, 0); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
