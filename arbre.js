@@ -28,8 +28,9 @@ function drawFan() {
     h += `<path tabindex="0" data-go="${id}" d="M${x1} ${y1}L${x2} ${y2}A${q} ${q} 0 0 1 ${x3} ${y3}L${x4} ${y4}A${r} ${r} 0 0 0 ${x1} ${y1}Z" fill="var(--${p.s})"><title>${name(id)}</title></path>`;
     if (g > 5) continue;
     const m = (a + b) / 2, [x, y] = pt((r + q) / 2, m), deg = m * 180 / Math.PI, first = p.f.split(/[ (]/)[0], last = p.n.split(" (")[0];
-    const rot = g <= 3 ? deg - 90 : (deg < 90 ? deg : deg - 180), fs = g === 5 ? 11 : g === 4 ? 12.5 : 14;
+    const rot = g <= 3 ? deg - 90 : (deg < 90 ? deg : deg - 180), base = g === 5 ? 11 : g === 4 ? 12.5 : 14;
     const lines = g <= 4 ? [first, ...last.split("-")] : [last.length > 11 ? last.split("-").pop() : last];
+    const fs = g > 3 ? Math.min(base, 69 / (.58 * Math.max(...lines.map(t => t.length)))) : base;
     h += `<text transform="translate(${x} ${y}) rotate(${rot})" font-size="${fs}"${p.s === "P" ? ' style="fill:#fff"' : ""}>` +
       lines.map((t, j) => `<tspan x="0" y="${(j - (lines.length - 1) / 2) * (fs + 1) + fs * .35}">${esc(t)}</tspan>`).join("") + "</text>";
   }
