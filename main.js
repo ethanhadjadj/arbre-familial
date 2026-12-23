@@ -28,8 +28,7 @@ async function enter() {
     start({ P: tree.P, D: tree.D, IMG, LETTERS: pages.letters });
   } catch {
     open = false;
-    $("msg").textContent = "Cette adresse n'a pas accès à l'arbre, ou la connexion a échoué.";
-    await sb.auth.signOut();
+    $("msg").textContent = "Tu es connecté, mais l'arbre n'est pas accessible : fichiers pas encore envoyés, ou adresse non invitée. Recharge la page pour réessayer.";
   }
 }
 $("login").querySelector("form").addEventListener("submit", async e => {
