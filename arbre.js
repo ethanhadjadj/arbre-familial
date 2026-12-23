@@ -66,7 +66,7 @@ function drawTree(focus) {
   for (const [id, [x, y]] of Object.entries(pos)) {
     const p = P[id], up = parentsOf(id), cx = x + BW / 2;
     if (opened.has(id)) for (const q of up) { const [px, py] = pos[q]; lines.push(`M${cx} ${y}V${y - GY / 2}H${px + BW / 2}V${py + BH}`); }
-    h += `<g class="bx" tabindex="0" role="link" data-go="${id}"><rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="6"/><rect x="${x}" y="${y}" width="${BW}" height="7" rx="3" fill="var(--${p.s})"/><title>${name(id)}</title>
+    h += `<g class="bx${id === last && id !== "1" ? " me" : ""}" tabindex="0" role="link" data-go="${id}"><rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="6"/><rect x="${x}" y="${y}" width="${BW}" height="7" rx="3" fill="var(--${p.s})"/><title>${name(id)}</title>
 <text x="${cx}" y="${y + 25}" font-size="13">${esc(cut(p.f.split(" (")[0], 21))}</text><text x="${cx}" y="${y + 41}" font-size="13">${esc(cut(p.n.split(" (")[0], 21))}</text><text class="dt" x="${cx}" y="${y + 57}" font-size="12">${esc(p.y)}</text></g>`;
     if (up.length) h += `<g class="pl" data-open="${id}" role="button" tabindex="0" aria-label="${opened.has(id) ? "Replier" : "Déplier"} les parents de ${name(id)}"><circle cx="${cx}" cy="${y}" r="10"/><text x="${cx}" y="${y + 5}" font-size="15">${opened.has(id) ? "−" : "+"}</text></g>`;
   }
@@ -86,14 +86,14 @@ function zoomTree(f, px, py) {
 }
 let mode = "fan", last = "1";
 try { mode = localStorage.getItem("vue-arbre") || "fan"; } catch { /* stockage indisponible */ }
-function setMode(m) {
+function setMode(m, keep) {
   mode = m === "tree" ? "tree" : "fan";
   try { localStorage.setItem("vue-arbre", mode); } catch { /* stockage indisponible */ }
   const t = mode === "tree";
   $("fan").toggleAttribute("hidden", t); $("tree").toggleAttribute("hidden", !t);
   document.querySelector(".tools").hidden = !t; document.querySelector(".stage").classList.toggle("t", t);
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
-  if (t) drawTree(last);
+  if (t && !(keep && box)) drawTree(last);
 }
 function bindTree() {
   const el = $("tree"), pts = new Map(); let moved = 0, dist = 0;
@@ -156,20 +156,35 @@ ${d.im.map((f, i) => `<figure class="pg"><figcaption><b>${label(f, i)}</b><butto
 }
 
 /* Navigation */
+/* Retour : chaque page visitée a un numéro dans l'historique, et garde sa position de défilement. */
+const trail = []; let at = -1;
+try { history.scrollRestoration = "manual"; } catch { /* réglage indisponible */ }
+function step() {
+  const n = history.state && history.state.n, known = Number.isInteger(n);
+  if (trail[at]) trail[at].y = scrollY;
+  if (known) at = n; else { at++; trail.length = at; try { history.replaceState({ n: at }, ""); } catch { /* historique indisponible */ } }
+  const back = known && trail[at] ? trail[at] : null;
+  trail[at] = { y: back ? back.y : 0 };
+  return back;
+}
+const backBar = tree => { const b = trail[at - 1]; return `<div class="back"><button data-back>← ${at > 0 ? "Retour" + (b && b.t ? ` : ${esc(b.t)}` : "") : "Retour à l'arbre"}</button>${tree ? `<button data-seen="${tree}">Voir dans l'arbre</button>` : ""}</div>`; };
+function goBack() { if (at > 0) history.back(); else location.hash = "#arbre"; }
+function showInTree(id) { for (let n = +id; n >= 1; n >>= 1) opened.add(String(n)); last = id; box = null; mode = "tree"; location.hash = "#arbre"; }
 const VIEWS = ["arbre", "personnes", "documents", "a-completer", "corrections"];
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || "arbre";
   const m = /^(p|k|d)-(.+)$/.exec(h), id = m && (m[1] === "k" ? "k" + m[2] : m[2]);
   const ok = m && (m[1] === "d" ? D.some(d => d.id === id) : P[id]);
+  const back = step(); trail[at].t = ok ? (m[1] === "d" ? D.find(d => d.id === id).t : P[id].f.split(/[ (]/)[0] + " " + P[id].n.split(" (")[0]) : { arbre: "Arbre", personnes: "Personnes", documents: "Documents", "a-completer": "À compléter", corrections: "Corrections" }[h] || "Arbre";
   const view = ok ? "fiche" : VIEWS.includes(h) ? h : "arbre";
   for (const v of [...VIEWS, "fiche"]) $("v-" + v).hidden = v !== view;
-  if (ok) $("v-fiche").innerHTML = m[1] === "d" ? doc(id) : person(id);
+  if (ok) $("v-fiche").innerHTML = backBar(m[1] === "p" ? id : "") + (m[1] === "d" ? doc(id) : person(id));
   const tab = ok ? (m[1] === "d" ? "documents" : "personnes") : view;
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + tab));
   $("hits").hidden = true;
   document.body.classList.toggle("at-home", view === "arbre");
-  if (view === "arbre") setMode(mode);
-  scrollTo(0, 0);
+  if (view === "arbre") setMode(mode, back);
+  scrollTo(0, trail[at].y);
 }
 function zoom(pan) { const on = pan.classList.toggle("big"); pan.previousElementSibling.querySelector("button").textContent = on ? "Réduire" : "Agrandir"; }
 function search() {
@@ -180,6 +195,8 @@ function search() {
   $("hits").hidden = false;
 }
 document.addEventListener("click", async e => {
+  if (e.target.closest("[data-back]")) { goBack(); return; }
+  const sn = e.target.closest("[data-seen]"); if (sn) { showInTree(sn.dataset.seen); return; }
   const pl = e.target.closest("[data-open]"); if (pl) { toggleBranch(pl.dataset.open); return; }
   const md = e.target.closest("[data-mode]"); if (md) setMode(md.dataset.mode);
   const tt = e.target.closest("[data-t]"); if (tt) treeTool(tt.dataset.t);
@@ -194,6 +211,7 @@ document.addEventListener("click", async e => {
 });
 $("fan").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.go) location.hash = link(e.target.dataset.go); });
 $("tree").addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset.go) location.hash = link(e.target.dataset.go); if (e.target.dataset.open) toggleBranch(e.target.dataset.open); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("v-fiche").hidden && e.target !== $("q")) goBack(); });
 $("q").addEventListener("input", search);
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") { const a = $("hits").querySelector("a"); if (a) { location.hash = a.getAttribute("href"); $("q").value = ""; } } });
 $("ask").innerHTML = LETTERS.map((x, i) => `<details${i ? "" : " open"}><summary><b>${esc(x[0])}</b> : ${esc(x[1])}</summary><pre id="l${i}">${esc(x[2])}</pre><button data-c="${i}">Copier la demande</button></details>`).join("");
