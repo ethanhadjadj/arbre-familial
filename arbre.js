@@ -134,9 +134,13 @@ function person(id) {
   const p = P[id], docs = docsOf(id), at = (d, l) => [d, l].filter(Boolean).map(esc).join(", ") || "inconnu";
   const kin = (t, ids) => ids.length ? `<h2>${t}</h2>` + ids.map(k => `<a href="${link(k)}">${name(k)} <small>${esc(P[k].y)}</small></a>`).join("") : "";
   const sib = [...new Set([p.fa, p.mo].filter(Boolean).flatMap(q => P[q].ch))].filter(k => k !== id);
+  const ev = p.ev || [], row = (t, v) => v ? `<dt>${t}</dt><dd>${v}</dd>` : "", many = a => a && a.length ? a.map(esc).join("<br>") : "";
+  const src = e => e[5] ? `<a href="#d-${e[5]}">Voir l'acte</a>` : e[6] ? `<span>${esc(e[6])}</span>` : "";
+  const step = e => `<li class="ev-${e[1]}"><div class="w"><b>${esc(e[0] || "Date inconnue")}</b>${e[7] ? `<small>${esc(e[7])}</small>` : ""}</div><div><b>${e[1] === "j" || e[1] === "r" ? `<i>${esc(e[2])}</i> ${esc(e[3] || e[4])}` : esc(e[2])}${e[8] ? `${e[1] === "m" ? " " : ", "}<a href="${link(e[8])}">${name(e[8])}</a>` : ""}</b>${e[3] && e[1] !== "j" && e[1] !== "r" ? `<p>${esc(e[3])}</p>` : ""}<p class="o">${[e[1] === "r" && !e[3] ? "" : esc(e[4]), src(e)].filter(Boolean).join(" · ")}</p></div></li>`;
   return `<div class="pf"><div><span class="tag t-${p.s}">${STATUS[p.s]}</span><h1>${name(id)}</h1>
-<dl>${`<dt>Naissance</dt><dd>${at(p.b, p.bl)}</dd>` + (p.v ? "" : `<dt>Décès</dt><dd>${at(p.d, p.dl)}</dd>`)}${p.m ? `<dt>Mariage</dt><dd>${at(p.m[0], p.m[1])}, avec <a href="${link(p.sp)}">${name(p.sp)}</a></dd>` : ""}${p.w ? `<dt>Conjoint</dt><dd>${esc(p.w)}</dd>` : ""}</dl>
-${p.t ? `<p class="lead">${esc(p.t)}</p>` : ""}
+<dl>${row("Naissance", at(p.b, p.bl))}${p.v ? "" : row("Décès", at(p.d, p.dl) + (p.ag ? ` (${esc(p.ag)})` : ""))}${p.m ? row("Mariage", `${at(p.m[0], p.m[1])}, avec <a href="${link(p.sp)}">${name(p.sp)}</a>`) : ""}${p.w ? row("Conjoint", esc(p.w)) : ""}${row(p.jb && p.jb.length > 1 ? "Métiers" : "Métier", many(p.jb))}${row(p.rs && p.rs.length > 1 ? "Domiciles" : "Domicile", many(p.rs))}${p.ch.length ? row("Enfants", String(p.ch.length) + " connu" + (p.ch.length > 1 ? "s" : "")) : ""}</dl>
+${ev.length ? `<h2>Sa vie, date par date</h2><ol class="vie">${ev.map(step).join("")}</ol>` : ""}
+${p.t ? `<h2>Ce qu'on sait, et d'où ça vient</h2><p class="lead">${esc(p.t)}</p>` : ""}
 <h2>Documents</h2>${docs.length ? `<div class="docs">${docs.map(docCard).join("")}</div>` : `<p class="none">Aucun document trouvé pour l'instant.</p>`}
 ${p.l.length || p.tr.length ? `<h2>Autres sources</h2><ul class="links">${p.l.map(l => `<li><a href="${esc(l[1])}">${esc(l[0])}</a></li>`).join("")}${p.tr.map(l => `<li><a href="${esc(l[1])}">${esc(l[0])}</a>, arbre consulté pour cette branche</li>`).join("")}</ul>` : ""}</div>
 <aside class="kin">${kin("Parents", [p.fa, p.mo].filter(Boolean))}${p.sp && P[p.sp] ? kin("Conjoint", [p.sp]) : ""}${kin("Enfants", p.ch)}${p.kd && p.kd.length ? "<h2>Enfants</h2>" + p.kd.map(k => `<div>${esc(k)}</div>`).join("") : ""}${kin("Frères et sœurs", sib)}</aside></div>`;
