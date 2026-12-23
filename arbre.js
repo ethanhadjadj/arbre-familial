@@ -36,6 +36,87 @@ function drawFan() {
   $("fan").innerHTML = h;
 }
 
+/* Arbre classique : la personne de départ en bas, ses ancêtres au-dessus. On déplie branche par branche. */
+const BW = 164, BH = 66, GX = 14, GY = 46;
+const opened = new Set(["1", "2", "3", "4", "5", "6", "7"]);
+let box = null, extent = null;
+const parentsOf = id => [P[id].fa, P[id].mo].filter(Boolean);
+const cut = (t, n) => t.length > n ? t.slice(0, n - 1).trim() + "…" : t;
+/* Tout l'arbre si c'est lisible, sinon une vue à taille lisible centrée sur une personne. */
+function frame(focus) {
+  const c = $("tree"), cw = c.clientWidth || 1200, ch = c.clientHeight || 600, MAX = 1.35;
+  if (extent[2] / cw <= MAX && extent[3] / ch <= MAX) { box = [...extent]; return; }
+  const [x, y] = spots[focus] || spots["1"], w = cw * MAX * .8, h = ch * MAX * .8;
+  box = [x + BW / 2 - w / 2, focus === "1" ? y + BH + 24 - h : y + BH / 2 - h * .6, w, h];
+}
+let spots = {};
+function drawTree(focus) {
+  let next = 0, top = 1; const pos = {}, lines = [];
+  const place = (id, g) => {
+    top = Math.max(top, g);
+    const up = opened.has(id) ? parentsOf(id) : [];
+    const xs = up.map(q => place(q, g + 1));
+    const x = xs.length ? (xs[0] + xs[xs.length - 1]) / 2 : next++ * (BW + GX);
+    pos[id] = [x, -g * (BH + GY)];
+    return x;
+  };
+  place("1", 1);
+  let h = "";
+  for (const [id, [x, y]] of Object.entries(pos)) {
+    const p = P[id], up = parentsOf(id), cx = x + BW / 2;
+    if (opened.has(id)) for (const q of up) { const [px, py] = pos[q]; lines.push(`M${cx} ${y}V${y - GY / 2}H${px + BW / 2}V${py + BH}`); }
+    h += `<g class="bx" tabindex="0" role="link" data-go="${id}"><rect x="${x}" y="${y}" width="${BW}" height="${BH}" rx="6"/><rect x="${x}" y="${y}" width="${BW}" height="7" rx="3" fill="var(--${p.s})"/><title>${name(id)}</title>
+<text x="${cx}" y="${y + 25}" font-size="13">${esc(cut(p.f.split(" (")[0], 21))}</text><text x="${cx}" y="${y + 41}" font-size="13">${esc(cut(p.n.split(" (")[0], 21))}</text><text class="dt" x="${cx}" y="${y + 57}" font-size="12">${esc(p.y)}</text></g>`;
+    if (up.length) h += `<g class="pl" data-open="${id}" role="button" tabindex="0" aria-label="${opened.has(id) ? "Replier" : "Déplier"} les parents de ${name(id)}"><circle cx="${cx}" cy="${y}" r="10"/><text x="${cx}" y="${y + 5}" font-size="15">${opened.has(id) ? "−" : "+"}</text></g>`;
+  }
+  const w = Math.max(1, next) * (BW + GX) - GX;
+  extent = [-20, -top * (BH + GY) - 20, w + 40, (top - 1) * (BH + GY) + BH + 40];
+  $("tree").innerHTML = `<path class="ln" d="${lines.join("")}"/>` + h;
+  spots = pos;
+  frame(focus || "1");
+  $("tree").setAttribute("viewBox", box.join(" "));
+}
+function zoomTree(f, px, py) {
+  const [x, y, w, h] = box, r = $("tree").getBoundingClientRect(), s = Math.max(w / r.width, h / r.height);
+  const cx = px === undefined ? x + w / 2 : x + w / 2 + (px - r.left - r.width / 2) * s, cy = py === undefined ? y + h / 2 : y + h / 2 + (py - r.top - r.height / 2) * s;
+  const k = Math.min(Math.max(w * f, 260), extent[2] * 3) / w;
+  box = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k];
+  $("tree").setAttribute("viewBox", box.join(" "));
+}
+let mode = "fan", last = "1";
+try { mode = localStorage.getItem("vue-arbre") || "fan"; } catch { /* stockage indisponible */ }
+function setMode(m) {
+  mode = m === "tree" ? "tree" : "fan";
+  try { localStorage.setItem("vue-arbre", mode); } catch { /* stockage indisponible */ }
+  const t = mode === "tree";
+  $("fan").toggleAttribute("hidden", t); $("tree").toggleAttribute("hidden", !t);
+  document.querySelector(".tools").hidden = !t; document.querySelector(".stage").classList.toggle("t", t);
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  if (t) drawTree(last);
+}
+function bindTree() {
+  const el = $("tree"), pts = new Map(); let moved = 0, dist = 0;
+  el.addEventListener("wheel", e => { e.preventDefault(); if (e.ctrlKey || Math.abs(e.deltaY) > Math.abs(e.deltaX)) zoomTree(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .006), e.clientX, e.clientY); else { box[0] += e.deltaX * box[2] / el.clientWidth; el.setAttribute("viewBox", box.join(" ")); } }, { passive: false });
+  el.addEventListener("pointerdown", e => { pts.set(e.pointerId, [e.clientX, e.clientY]); if (pts.size === 1) moved = 0; dist = 0; });
+  addEventListener("pointermove", e => {
+    const o = pts.get(e.pointerId); if (!o) return;
+    const r = el.getBoundingClientRect(), s = Math.max(box[2] / r.width, box[3] / r.height);
+    if (pts.size === 1) { const dx = e.clientX - o[0], dy = e.clientY - o[1]; moved += Math.abs(dx) + Math.abs(dy); if (moved > 5) { el.classList.add("drag"); box[0] -= dx * s; box[1] -= dy * s; el.setAttribute("viewBox", box.join(" ")); } }
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); moved = 99; if (dist) zoomTree(dist / d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); dist = d; }
+  });
+  for (const n of ["pointerup", "pointercancel"]) addEventListener(n, e => { pts.delete(e.pointerId); el.classList.remove("drag"); });
+  el.addEventListener("click", e => { if (moved > 5) { e.stopPropagation(); moved = 0; } }, true);
+}
+function toggleBranch(id) {
+  if (opened.has(id)) { const close = q => { opened.delete(q); parentsOf(q).forEach(close); }; close(id); } else opened.add(id);
+  last = id; drawTree(id);
+}
+function treeTool(t) {
+  if (t === "in") zoomTree(.75); else if (t === "out") zoomTree(1.33); else if (t === "fit") { box = [...extent]; $("tree").setAttribute("viewBox", box.join(" ")); }
+  else { const all = Object.keys(P).filter(isAncestor), full = all.every(id => opened.has(id)); opened.clear(); (full ? all.slice(0, 7) : all).forEach(id => opened.add(id)); document.querySelector('[data-t="more"]').textContent = full ? "Tout déplier" : "Tout replier"; last = "1"; drawTree("1"); }
+}
+
 /* Listes */
 const docCard = d => `<a class="doc" href="#d-${d.id}"><img loading="lazy" alt="" src="${img(d.th)}"><b>${esc(d.t)}</b><small>${esc(d.d)} · ${esc(d.l)}</small></a>`;
 const row = id => { const n = docsOf(id).length; return `<a class="row" href="${link(id)}"><i style="background:var(--${P[id].s})"></i><b>${name(id)}</b><span>${esc(P[id].y)}</span><em>${n ? n + (n > 1 ? " documents" : " document") : ""}</em></a>`; };
@@ -53,7 +134,7 @@ function person(id) {
   const kin = (t, ids) => ids.length ? `<h2>${t}</h2>` + ids.map(k => `<a href="${link(k)}">${name(k)} <small>${esc(P[k].y)}</small></a>`).join("") : "";
   const sib = [...new Set([p.fa, p.mo].filter(Boolean).flatMap(q => P[q].ch))].filter(k => k !== id);
   return `<div class="pf"><div><span class="tag t-${p.s}">${STATUS[p.s]}</span><h1>${name(id)}</h1>
-<dl>${p.v ? "<dt>Dates</dt><dd>non affichées, personne vivante</dd>" : `<dt>Naissance</dt><dd>${at(p.b, p.bl)}</dd><dt>Décès</dt><dd>${at(p.d, p.dl)}</dd>`}${p.m ? `<dt>Mariage</dt><dd>${at(p.m[0], p.m[1])}, avec <a href="${link(p.sp)}">${name(p.sp)}</a></dd>` : ""}${p.w ? `<dt>Conjoint</dt><dd>${esc(p.w)}</dd>` : ""}</dl>
+<dl>${`<dt>Naissance</dt><dd>${at(p.b, p.bl)}</dd>` + (p.v ? "" : `<dt>Décès</dt><dd>${at(p.d, p.dl)}</dd>`)}${p.m ? `<dt>Mariage</dt><dd>${at(p.m[0], p.m[1])}, avec <a href="${link(p.sp)}">${name(p.sp)}</a></dd>` : ""}${p.w ? `<dt>Conjoint</dt><dd>${esc(p.w)}</dd>` : ""}</dl>
 ${p.t ? `<p class="lead">${esc(p.t)}</p>` : ""}
 <h2>Documents</h2>${docs.length ? `<div class="docs">${docs.map(docCard).join("")}</div>` : `<p class="none">Aucun document trouvé pour l'instant.</p>`}
 ${p.l.length || p.tr.length ? `<h2>Autres sources</h2><ul class="links">${p.l.map(l => `<li><a href="${esc(l[1])}">${esc(l[0])}</a></li>`).join("")}${p.tr.map(l => `<li><a href="${esc(l[1])}">${esc(l[0])}</a>, arbre consulté pour cette branche</li>`).join("")}</ul>` : ""}</div>
@@ -81,6 +162,8 @@ function route() {
   const tab = ok ? (m[1] === "d" ? "documents" : "personnes") : view;
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + tab));
   $("hits").hidden = true;
+  document.body.classList.toggle("at-home", view === "arbre");
+  if (view === "arbre") setMode(mode);
   scrollTo(0, 0);
 }
 function zoom(pan) { const on = pan.classList.toggle("big"); pan.previousElementSibling.querySelector("button").textContent = on ? "Réduire" : "Agrandir"; }
@@ -92,6 +175,9 @@ function search() {
   $("hits").hidden = false;
 }
 document.addEventListener("click", async e => {
+  const pl = e.target.closest("[data-open]"); if (pl) { toggleBranch(pl.dataset.open); return; }
+  const md = e.target.closest("[data-mode]"); if (md) setMode(md.dataset.mode);
+  const tt = e.target.closest("[data-t]"); if (tt) treeTool(tt.dataset.t);
   const go = e.target.closest("[data-go]"); if (go) location.hash = link(go.dataset.go);
   const f = e.target.closest("[data-f]"); if (f) { filter = +f.dataset.f; drawPeople(); }
   const z = e.target.closest("[data-z]"); if (z) zoom(z.closest("figure").querySelector(".pan"));
@@ -102,10 +188,13 @@ document.addEventListener("click", async e => {
   catch { const r = document.createRange(); r.selectNodeContents($("l" + c.dataset.c)); getSelection().removeAllRanges(); getSelection().addRange(r); c.textContent = "Texte sélectionné, copie-le"; }
 });
 $("fan").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.go) location.hash = link(e.target.dataset.go); });
+$("tree").addEventListener("keydown", e => { if (e.key !== "Enter") return; if (e.target.dataset.go) location.hash = link(e.target.dataset.go); if (e.target.dataset.open) toggleBranch(e.target.dataset.open); });
 $("q").addEventListener("input", search);
 $("q").addEventListener("keydown", e => { if (e.key === "Enter") { const a = $("hits").querySelector("a"); if (a) { location.hash = a.getAttribute("href"); $("q").value = ""; } } });
 $("ask").innerHTML = LETTERS.map((x, i) => `<details${i ? "" : " open"}><summary><b>${esc(x[0])}</b> : ${esc(x[1])}</summary><pre id="l${i}">${esc(x[2])}</pre><button data-c="${i}">Copier la demande</button></details>`).join("");
 $("docs").innerHTML = D.map(docCard).join("");
-drawFan(); drawPeople(); addEventListener("hashchange", route); route();
+const head = document.querySelector("header"), size = () => document.documentElement.style.setProperty("--hd", head.offsetHeight + "px");
+const headObserver = new ResizeObserver(size); headObserver.observe(head); size();
+drawFan(); bindTree(); drawPeople(); addEventListener("hashchange", route); route();
 
 }
